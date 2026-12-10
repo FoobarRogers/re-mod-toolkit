@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.3 (2026-12-10)
+
+修复插件详情"高级信息"中的 `Duplicate plugin hooks file ignored: hooks/hooks.json` 告警：
+
+- `.zcode-plugin/plugin.json`：移除冗余的 `hooks` 字段。`hooks/hooks.json` 位于标准位置，客户端会自动加载；清单再次指向同一文件时按 realpath 去重并告警（官方文档 hooks 页：标准位置会自动加载，无需在 manifest 中重复声明）。manifest 的 `hooks` 字段仅用于非标准位置、数组或内联配置。
+- hook 注册与行为无变化：生效的始终是标准位置自动加载的那份；本次仅消除重复告警。
+
 ## 0.4.2 (2026-12-10)
 
 kb 收敛为 evidence-only 落盘层 + docs 五分类 + evidence 落盘状态标识：
