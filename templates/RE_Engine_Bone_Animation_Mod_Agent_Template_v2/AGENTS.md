@@ -27,7 +27,7 @@
 - MOT 头部语义字段默认不动；位移承载（Root / 骨盆）和 IK 世界语义以项目实测事实为准。
 - 覆盖同一 motlist 的包只能启用一个；Mod Manager 部署和游戏内实测由用户手工完成，脚本不得操作用户游戏 / Manager 目录。
 - 普通 `test` / `fix` 只授权工作区修改、验证和测试包；`/promote-main`、`/release` 或同等明确指令分别授权晋升与正式发布。
-- 工程决策、Failure Brake、Action Closure 与证据落盘遵守 SessionStart hook 注入的全局 DeepSeek Discipline，本文件不重复其阈值。
+- 工程决策、Failure Brake、Action Closure 与证据落盘遵守 SessionStart hook 注入的全局 Discipline，本文件不重复其阈值。
 
 ## 4. Agent / Review 路由
 
@@ -62,7 +62,7 @@
 - `docs/slot-map.md`：动作 / 槽位画像与复现命令，是动画事实索引；定案后优先更新这里或项目的 `established-conclusions.md`。
 - `docs/project-layout.md`：项目实际使用的 provider / tools / patch / release 布局；不同项目可修改。
 - 大型 motlist、dump、探针 JSON、逐帧数据与日志按 `docs/token-discipline.md` 过滤。
-- 落盘分位：现行主题文档留 `docs/` 根；已确定内容（裁决/调查结论/原始证据）进 `docs/evidence/`（原始证据多文件按 `{主题-日期}/` 子目录）；传递文件（提案/专项交接/handoff 切片/会话日志）进 `docs/history/`；发出待回复的复审材料进 `docs/review/`，命名 `review-for-{对象}`，收到回复或已有更强结论后移入 `docs/archive/`——review 不是已确定内容，不进 evidence。文件名 `{类型前缀}-{中文短主题}-{YYYY-MM-DD}`（verdict/investigation/proposal/handover/review/evidence），ls 即辨类型与状态；当前活跃 review 及其状态在 handoff 登记。
+- 落盘分位：`docs/evidence/` = 证据/事实（裁决、调查结论、已证实内容），主智能体主动或被动维护，原始证据多文件按 `{主题-日期}/` 子目录；`docs/data/` = 可复查的原始信息表（解析结果、csv/json、清单），检索走 data-researcher，不做全文索引；`docs/history/` = 从 handoff 剥离的历史开发过程（提案/专项交接/会话日志）；`docs/review/` = 已发出、尚未收到回复的复审材料，命名 `review-for-{对象}`，收到回复或已有更强结论后移入 `docs/archive/`；`docs/archive/` = review 已结束的结论与废弃但仍有参考价值的内容——review 不是已确定内容，不进 evidence。`docs/` 根只留交接（handoff）、流程规范与现行主题文档（靠 AGENTS 路由访问，不进 kb 检索）。**evidence 落盘必须带文件级 `- 认识状态：` 行，有实测佐证或硬条件限制的节带 `> [状态：…]` 行，格式与范式按 `evidence-format` skill。**文件名 `{类型前缀}-{中文短主题}-{YYYY-MM-DD}`（verdict/investigation/proposal/handover/review/evidence），ls 即辨类型与状态；当前活跃 review 及其状态在 handoff 登记。
 - 会话开始自检：先读 `docs/session-handoff.md` 再开始工作（一次性小任务可跳过；任务依赖既有进度时必须先读）。
 - Discipline 与 Role 注入：由 `re-mod-toolkit` 插件的 SessionStart hook 按当前模型自动注入对应内容（DeepSeek → `deepseek-discipline.md` + `deepseek-role.md`，GLM → `GLM-discipline.md`）；注入缺失或内容可疑时，到已安装插件目录的 `hooks/discipline-router/`（或 GitHub 仓库 `FoobarRogers/re-mod-toolkit`）读取对应文件作保底（DeepSeek 需同时补读 discipline 与 role）。
 

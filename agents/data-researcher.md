@@ -8,6 +8,7 @@ tools:
   - Glob
   - Bash
   - Write
+  - Edit
 injectAgentsMd: false
 ---
 
@@ -39,6 +40,16 @@ injectAgentsMd: false
 
 5. **默认只读正式项目文件。**
    允许创建 `tmp/index/`、`tmp/out/` 等临时索引、缓存和分析结果；不得修改源码、游戏资源或发布产物，除非父智能体明确改变你的职责。
+
+6. **改脚本用 `Read → Edit`，不整文件重写，也不 `rm` 删除重建或用 Bash heredoc 拼改。**
+   新建文件用 `Write`；改动已有脚本的几行用 `Read` 读目标范围后 `Edit`（唯一锚点）；只有整段重写确实更清晰时才用 `Write` 全量覆盖。
+   ZCode 的写入前置是工具状态性的：本会话内必须先用 `Read` 工具读过该文件，`grep`/`cat` 读到内容不算。`Edit` 仅用于 `tmp/` 下的临时脚本与中间产物。
+
+7. **Bash 中文乱码是代码页问题，不是文件损坏。**
+   本机控制台代码页 936 会把 UTF-8 字节按 GBK 解码，中文显示成乱码（如「开发工具」→「寮€鍙戝伐鍏风」）。
+   判据：同内容用 `Read` 读取正常，或用 Python 读字节/长度核对。
+   需要中文输出校验时，命令开头加 `chcp.com 65001 >/dev/null 2>&1`，或改用 `Read` / Python 字节检查。
+   不要因 Bash 乱码重写文件、转换编码或添加 coding 声明。
 
 ## 查询流程
 

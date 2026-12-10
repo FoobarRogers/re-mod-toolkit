@@ -15,6 +15,7 @@ The JSONL log never contains prompt text or the raw hook input.
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import json
 import os
 from pathlib import Path
@@ -179,13 +180,28 @@ def inject_for(event: dict, config_path: Path) -> tuple[str | None, dict]:
 
     routes = checked_model_routes(json_config(config_path))
     routes_by_fold = {key.casefold(): value for key, value in routes.items()}
-    selected_model = next((m for m in model_candidates(model) if m.casefold() in routes_by_fold), None)
+    candidates = model_candidates(model)
+    # 精确路由优先；未命中时按配置顺序尝试 glob 模式（仅含 * 或 ? 的 key 视为模式）。
+    # 模式匹配作用于逐段剥离后的候选名，因此 provider 前缀不影响命中。
+    selected_model = next((m for m in candidates if m.casefold() in routes_by_fold), None)
+    match_kind = "exact" if selected_model is not None else None
+    matched_candidate = selected_model
     if selected_model is None:
-        return None, {**diagnostics, "reason": "no_exact_model_route"}
+        for pattern in routes:
+            folded = pattern.casefold()
+            if "*" not in folded and "?" not in folded:
+                continue
+            hit = next((c for c in candidates if fnmatch.fnmatchcase(c.casefold(), folded)), None)
+            if hit is not None:
+                selected_model, match_kind, matched_candidate = pattern, "pattern", hit
+                break
+    if selected_model is None:
+        return None, {**diagnostics, "reason": "no_model_route"}
 
     profile_path = resolve_relative(routes_by_fold[selected_model.casefold()], config_path.parent)
     profile = profile_for(profile_path)
-    info = {**diagnostics, "matched_model": selected_model, "profile_id": profile["profile_id"],
+    info = {**diagnostics, "matched_model": selected_model, "matched_candidate": matched_candidate,
+            "match_kind": match_kind, "profile_id": profile["profile_id"],
             "profile_config": str(profile_path)}
     if not profile["enabled"]:
         return None, {**info, "reason": "profile_disabled"}

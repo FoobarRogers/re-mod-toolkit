@@ -19,9 +19,10 @@ argument-hint: [项目名]
    多少未登记项目（建议用 `/kb-register --scan` 批量处理）。注册表文件
    路径以 server 的 `KB_REGISTRY` env 为准（未设则 `~/.zcode/kb/registry.json`），
    与 command 侧认知不一致时明确报告。
-3. **分位统计**：对每个库统计 root（docs 根）与 evidence 的 md 数。
-   **两者都为空**才提示"该库尚无现行认知层内容"；仅 evidence 空而 root 有
-   现行文档属正常形态（正向结论住在 docs 根），不要误报。
+3. **分位统计**：对每个库统计 evidence 的 md 数与 root（docs 根）的 md 数。
+   current 检索池只有 evidence；root 是现行主题/交接/流程，靠 AGENTS 路由
+   访问，不进 kb。evidence 为空而 root 有内容时提示"该库尚无落盘知识，
+   现行文档走路由或用 scope=all 查询"，不要误报为格式缺失。
 4. **检索闭环抽验**（每库一条）：从该库实际文件里选已知存在的词——优先
    取 kb_list 标题树里的节标题词；**无标题文档从正文选独特词**；库在
    current 范围内为空时跳过抽验（不算失败）。先 `kb_search` 确认命中该

@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.4.2 (2026-12-10)
+
+kb 收敛为 evidence-only 落盘层 + docs 五分类 + evidence 落盘状态标识：
+
+- `mcp/kb/server.py`：`current` 收敛为纯 `evidence`（docs 根现行主题文档改由 AGENTS 路由访问，跨库查用 `scope=all`）；分位扩为 `evidence/review/history/archive/data`，`archive` 在任意层级均需显式；`data/` 只做清单层概览（文件数与扩展名），不做全文索引；移除 `legacy_root` 过渡白名单与 registry 字段。
+- `skills/evidence-format/`：新增"固有范式"四型最小骨架（A 现行事实 / B 定案模式 / C 时间线调查 / D 交付记录），状态行按例外制；判型表补 `docs/data/` 原始数据目录。
+- Discipline §10（两份）+ 4 模板 §6：落盘分位改为五分类，`docs/` 根只留交接/流程/现行主题；evidence 落盘须带文件级 `- 认识状态：`、有实测或硬条件限制的节带 `> [状态：…]`，格式与范式指向 evidence-format skill。
+- `agents/data-researcher.md`：新增 `Edit`；补"改脚本先 Read 再 Edit，禁 rm 重建与 heredoc 拼改"、"Bash 中文乱码是代码页 936"两条约定。
+- `commands/kb-doctor.md`：分位统计改为 evidence-only 口径。
+- 8 库 evidence 存量整备（文件头声明与例外状态行、`lua审查`↔`lua-patterns` 口径指针）；`lua-patterns` 18 份模式文件改名为 `可复用模式-{功能}-{mod}.md`，MeshGroupManager（已废弃）删除。
+
+0.4.1 之后累积的未发布改动一并纳入：
+
+- `agents/deepseek-worker.md` 移除，GLM 派单改走 `general-purpose`。
+- `hooks/discipline-router/`：glob 分层路由（精确 → `*/deepseek*` → `*/glm*` → 裸名 → `else` fallback）；新增 `profiles/fallback.json`（只注入 GLM-discipline，不含 role）。
+- `commands/deepseek-review.md`：跨文件审计修复（截断补完、第五步收尾、INSUFFICIENT_EVIDENCE 兜底）。
+- `mcp/glm-vision/server.py` + `skills/mod-visual-validation/SKILL.md`：全屏 diff 归一化三分类与格子级定位、subject 独立读数；SKILL 增测量前判据与模式选择规则。
+- `plugin.json` / `marketplace.json` 描述移除 worker 表述。
+
 ## 0.4.1 (2026-11-20)
 
 视觉证据管线提质 + 图片读取门禁放宽（flash 套餐计费下字节精调不再有意义）：

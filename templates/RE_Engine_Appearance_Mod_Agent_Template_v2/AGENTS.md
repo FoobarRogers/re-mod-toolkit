@@ -26,7 +26,7 @@
 - 多资源层同时变化时，只有构成不可分割引用链才一起修改，并明确说明依赖关系；否则按最小实验拆分。
 - Mod Manager 部署和游戏内实测由用户手工完成；不得直接操作用户游戏目录。
 - 普通 `test` / `fix` 只授权工作区修改、验证和测试包；`/promote-main`、`/release` 或同等明确指令分别授权晋升与正式发布。
-- 工程决策、Failure Brake、Action Closure 与证据落盘遵守 SessionStart hook 注入的全局 DeepSeek Discipline，本文件不重复其阈值。
+- 工程决策、Failure Brake、Action Closure 与证据落盘遵守 SessionStart hook 注入的全局 Discipline，本文件不重复其阈值。
 
 ## 4. Agent / Review 路由
 
@@ -64,7 +64,7 @@
 - 只有证据指向运行时骨骼映射或 Transform 应用时读取 `docs/luabone-integration.md`。
 - 只有项目已组件化并实际使用 AVM 时读取 `docs/avm-json.md`；修改 AVM Lua 本体属于 Lua 开发，组合预设属于项目配置，两者不得混淆。
 - 大型资源清单、解析结果、日志和 JSON 按 `docs/token-discipline.md` 过滤，不完整载入主上下文。
-- 落盘分位：现行主题文档留 `docs/` 根；已确定内容（裁决/调查结论/原始证据）进 `docs/evidence/`（原始证据多文件按 `{主题-日期}/` 子目录）；传递文件（提案/专项交接/handoff 切片/会话日志）进 `docs/history/`；发出待回复的复审材料进 `docs/review/`，命名 `review-for-{对象}`，收到回复或已有更强结论后移入 `docs/archive/`——review 不是已确定内容，不进 evidence。文件名 `{类型前缀}-{中文短主题}-{YYYY-MM-DD}`（verdict/investigation/proposal/handover/review/evidence），ls 即辨类型与状态；当前活跃 review 及其状态在 handoff 登记。
+- 落盘分位：`docs/evidence/` = 证据/事实（裁决、调查结论、已证实内容），主智能体主动或被动维护，原始证据多文件按 `{主题-日期}/` 子目录；`docs/data/` = 可复查的原始信息表（解析结果、csv/json、清单），检索走 data-researcher，不做全文索引；`docs/history/` = 从 handoff 剥离的历史开发过程（提案/专项交接/会话日志）；`docs/review/` = 已发出、尚未收到回复的复审材料，命名 `review-for-{对象}`，收到回复或已有更强结论后移入 `docs/archive/`；`docs/archive/` = review 已结束的结论与废弃但仍有参考价值的内容——review 不是已确定内容，不进 evidence。`docs/` 根只留交接（handoff）、流程规范与现行主题文档（靠 AGENTS 路由访问，不进 kb 检索）。**evidence 落盘必须带文件级 `- 认识状态：` 行，有实测佐证或硬条件限制的节带 `> [状态：…]` 行，格式与范式按 `evidence-format` skill。**文件名 `{类型前缀}-{中文短主题}-{YYYY-MM-DD}`（verdict/investigation/proposal/handover/review/evidence），ls 即辨类型与状态；当前活跃 review 及其状态在 handoff 登记。
 - 项目路径、引用链、ID 映射和已验证视觉结论应进入项目事实文档，而不是长期留在 handoff。
 
 ## 7. 本地 Windows 工具链（仅 DLL / 原生编译时适用）

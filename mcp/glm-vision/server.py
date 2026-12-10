@@ -307,6 +307,32 @@ def _parse_subject(subject: str, W: int, H: int):
     return (bx1, by1, bw, bh), None
 
 
+def _norm_frame_pair(a, b):
+    """亮度归一化帧对差: 每帧灰度除以自身中位亮度后取绝对差。
+
+    暂停遮罩/淡入淡出是乘性压暗(比例衰减, 无空间结构), 归一化后归零;
+    主体位移/形变是空间结构变化, 归一化后保留——两类信号由此可分。
+    """
+    fa = cv2.GaussianBlur(a, (3, 3), 0)
+    fb = cv2.GaussianBlur(b, (3, 3), 0)
+    ga = cv2.cvtColor(fa, cv2.COLOR_BGR2GRAY).astype(np.float32)
+    gb = cv2.cvtColor(fb, cv2.COLOR_BGR2GRAY).astype(np.float32)
+    gan = ga / max(float(np.median(ga)), 1e-3)
+    gbn = gb / max(float(np.median(gb)), 1e-3)
+    return np.abs(gbn - gan)
+
+
+_GRID_R, _GRID_C = 5, 8
+
+
+def _grid_heat(dn):
+    """归一化差的 5x8 网格均值阵: 每格一个数, 呈现变化的空间结构。"""
+    gh = dn.shape[0] // _GRID_R
+    gw = dn.shape[1] // _GRID_C
+    return [[float(dn[r * gh:(r + 1) * gh, c * gw:(c + 1) * gw].mean())
+             for c in range(_GRID_C)] for r in range(_GRID_R)]
+
+
 def _analyze_video_diff_impl(video_path: str, output_dir: str, max_spikes: int,
                              subject: str) -> str:
     if not _CV2_OK:
@@ -362,13 +388,18 @@ def _analyze_video_diff_impl(video_path: str, output_dir: str, max_spikes: int,
         mode_note = "全画面模式(未提供 subject, 背景动态也会被圈出)"
 
     shown = spikes[:max(1, max_spikes)]
+    head_spikes = (f"尖峰 {len(shown)}/{len(spikes)} 个; "
+                   "pulse=孤立脉冲·形变候选, action=连续动作段:")
+    if len(spikes) > len(shown):
+        head_spikes += (f" ⚠已截断{len(spikes) - len(shown)}个未显示"
+                        "(孤立脉冲优先→孤立度降序), 提高 max_spikes 可查看完整列表")
     lines = [f"== diff 尖峰分析: {os.path.basename(video_path)} "
              f"({n} 帧 @ {fps:.0f}fps = {n / fps:.2f}s) ==",
              f"基线({'ROI内' if roi and not roi_fallback else '全画面'}): "
              f"中位 {med:.2f} / p99 {sc['p99']:.2f}"
              " (判断看孤立度不看绝对值)",
              mode_note,
-             f"尖峰 {len(shown)}/{len(spikes)} 个; pulse=孤立脉冲·形变候选, action=连续动作段:"]
+             head_spikes]
     made = []
     for k, s in enumerate(shown, 1):
         # dmap 的 key i 表示 i-1->i 的 diff, 过阈段 [f0..f1] 每帧都在变。
@@ -384,6 +415,12 @@ def _analyze_video_diff_impl(video_path: str, output_dir: str, max_spikes: int,
         except ValueError as e:
             lines.append(f"尖峰{k} 帧{i1}->{i2}: 抽帧失败({e})")
             continue
+        # 归一化结构分析(每个尖峰帧对都算, 成本可忽略): 剥离乘性压暗后的
+        # 灰度差与网格分布, 供全屏级三分类与主体 ROI 读数使用
+        dn = _norm_frame_pair(a, b)
+        grid = _grid_heat(dn)
+        gmed = float(np.median(dn))
+        gpeak = float(dn.max())
         # 全分辨率帧对 diff -> 差异 bbox(纯代码定位, 不依赖模型眼力)。
         # 阈值固定 25: 动态阈值(mean+3σ)会被镜头移动的背景噪声抬高, 反把角色
         # 真实变化滤掉; 背景噪声框交给主体相交过滤处理
@@ -409,8 +446,56 @@ def _analyze_video_diff_impl(video_path: str, output_dir: str, max_spikes: int,
             kept = []
             note = "(动作段只出前后帧供粗看, 跨帧镜头移动使局部定位不可靠)"
         elif full_screen:
-            kept = []
-            note = "(全屏级变化: 淡入淡出/闪白/剪辑切换类, 无局部定位意义)"
+            # 全屏级帧对二次分析: 归一化剥离乘性压暗后按空间结构三分类。
+            # 原始 d>25 mask 在压暗/暂停框类帧对必然全屏连通, 直接判"无定位
+            # 意义"会把与遮罩同帧的主体跳变一起放弃(实测暂停边界帧对归一化
+            # 后变化高度聚簇, 背景区≈0); 只有真全屏替换(镜头切换/大特效)
+            # 归一化后依然均匀(网格中位>0.33)。
+            heat = "\n".join("    " + " ".join(
+                f"{min(9, round(g * 9 / max(gpeak, 1e-6))):d}" for g in row)
+                for row in grid)
+            if gmed < 0.01 and gpeak < 0.05:
+                kept = []
+                note = (f"(仅亮度事件: 归一化后无结构变化, 网格中位{gmed:.3f}——"
+                        "纯遮罩淡入淡出/压暗类, 主体区域未变)\n"
+                        f"    结构分布(0=无→9=最强):\n{heat}")
+            elif gmed > 0.33:
+                kept = []
+                note = (f"(全屏内容替换: 归一化后依然均匀变化, 网格中位{gmed:.3f}——"
+                        "镜头切换/大特效类, 局部定位无意义)\n"
+                        f"    结构分布(0=无→9=最强):\n{heat}")
+            else:
+                # 格子级聚簇定位: 暂停瞬间普遍存在全局压缩伪影/色调微变, 像素级
+                # mask 经 dilate 必然连成全屏框(实测阈值 0.1-1.05 均如此); 连通簇
+                # bbox 又会被竖贯强格子带(GUI 列)桥接成大簇, 故用 top 格子检出
+                # (>=0.7×峰, 桥接格子值低于此不参与) + 8邻接合并 + 半格扩张
+                hm = np.array(grid)
+                peak_g = float(hm.max())
+                sel = hm >= 0.7 * peak_g
+                if int(sel.sum()) > 8:
+                    sel = hm >= 0.5 * peak_g
+                _, _, nst, _ = cv2.connectedComponentsWithStats(sel.astype(np.uint8))
+                gh_px = dn.shape[0] // _GRID_R
+                gw_px = dn.shape[1] // _GRID_C
+                kept = []
+                for st_ in nst[1:]:
+                    bx1 = max(0, int((int(st_[0]) - 0.5) * gw_px))
+                    by1 = max(0, int((int(st_[1]) - 0.5) * gh_px))
+                    bx2 = min(dn.shape[1], int((int(st_[0]) + int(st_[2]) + 0.5) * gw_px))
+                    by2 = min(dn.shape[0], int((int(st_[1]) + int(st_[3]) + 0.5) * gh_px))
+                    if (bx2 - bx1) * (by2 - by1) >= 0.5 * W * H:
+                        continue
+                    kept.append((bx1, by1, bx2 - bx1, by2 - by1))
+                kept = sorted(kept, key=lambda bx: -(bx[2] * bx[3]))[:4]
+                if kept:
+                    note = (f"(局部结构变化: 压暗剥离后变化聚簇, 网格中位{gmed:.3f}/峰{gpeak:.2f}"
+                            "——绿框为格子级定位, 含与遮罩/全屏事件同帧的主体变化候选)\n"
+                            f"    结构分布(0=无→9=最强):\n{heat}")
+                else:
+                    kept = []
+                    note = (f"(变化散布: 归一化后各区域均有变化但无强聚簇, "
+                            f"网格中位{gmed:.3f}/峰{gpeak:.2f}——请直接对比前后帧)\n"
+                            f"    结构分布(0=无→9=最强):\n{heat}")
         elif sub:
             # 主体聚焦: 过滤与裁剪职责分离——差异框过滤用主体框外扩20%的紧框
             # (挡住 ROI 内的背景动态, 如角色头顶的蒸汽), 出图裁剪仍用外扩50%的
@@ -443,6 +528,20 @@ def _analyze_video_diff_impl(video_path: str, output_dir: str, max_spikes: int,
                  f"孤立度{s['ratio']:.1f}x 持续{s['n']}帧 "
                  f"角色相关差异区{len(kept)}处{note}\n"
                  f"  对比图: {fp}")
+        if sub:
+            # 主体独立读数: 标注框内归一化差的均值/峰——全屏事件在场时
+            # "主体是否有变化"以这个读数为准, 不以"差异区 0 处"推断
+            sx, sy, sw, sh = sub
+            sx, sy = max(0, int(sx)), max(0, int(sy))
+            sub_dn = dn[sy:min(H, sy + sh), sx:min(W, sx + sw)]
+            sm, sp_ = float(sub_dn.mean()), float(sub_dn.max())
+            if sm > 0.1:
+                sv = f"存在结构变化(均值{sm:.2f}/峰{sp_:.2f})——主体不是无变化, 变化内容看对比图"
+            elif sm < 0.03:
+                sv = f"无结构变化(均值{sm:.3f})——该尖峰差异不由主体产生"
+            else:
+                sv = f"弱变化(均值{sm:.3f}/峰{sp_:.2f})"
+            entry += f"\n  主体读数(标注框内归一化): {sv}"
         if dropped:
             entry += f"\n  主体外差异(背景/特效/UI, 未入图): {dropped}"
         if s["kind"] == "pulse" and kept:
@@ -453,6 +552,7 @@ def _analyze_video_diff_impl(video_path: str, output_dir: str, max_spikes: int,
             entry += f"\n  差异放大: {zp} (最大差异区 {kept[0]})"
         lines.append(entry)
     lines.append("阅读顺序: 先看各尖峰对比图(左=前帧 右=后帧, 绿框=像素差异区域), "
+                 "全屏级尖峰以结构分布与归一化读数为准(压暗已剥离, 全屏级≠主体无变化), "
                  "形变候选再看放大图; 定位与分类由本工具负责, 结论由主模型看图给出。")
     return "\n\n".join(lines)
 
@@ -467,12 +567,19 @@ def analyze_video_diff(video_path: str, output_dir: str = "", max_spikes: int = 
     不描述视频内容, 不要用于看剧情、视频问答、连续看画面等任务; 语义结论由
     主模型 Read 对比图给出。
 
-    推荐工作流(画面有明确主体时):
-    1) probe_frame 抽一帧 -> 主模型 Read 帧图, 定位主要角色/主体;
-    2) 主体框以 subject="x,y,w,h"(像素) 传入本工具 -> diff 在主体外扩50%的
-       ROI 内计算: 背景动态不参与基线, 角色微小形变可检出; 差异框只保留与
-       主体相交的, 对比图裁剪到 ROI。ROI 内无尖峰时自动回退全画面二次扫描。
-    无 subject 时为全画面模式(背景动态也会被圈出), 适合快速筛查。
+    模式选择: 目标信号可能与全屏事件(暂停遮罩/转场/UI弹出)同帧时——暂停、
+    菜单、加载类课题——跳过 subject 直接全画面扫描并提高 max_spikes;
+    subject 模式留给"主体微变形+背景动态"场景。两模式的尖峰集合不保证
+    一致(ROI 丢弃不相交差异区+基线不同), 重要课题先全画面扫描, 必要时再
+    subject 精化。max_spikes 截断时报告头部有警告行, 记号是"显示数/总数"。
+
+    全屏级帧对(遮罩/转场/剪辑类)会做亮度归一化结构分析, 报告三分类
+    (仅亮度事件/全屏内容替换/局部结构变化)+结构分布+定位框, 并在有 subject
+    时给出主体独立读数。"全屏级"不等于主体无变化——与遮罩同帧的主体信号
+    会被吸收, 以归一化读数和结构分布为准。
+
+    本工具为全片扫描器, 不支持指定时间区间/帧对 diff; 边界帧对类需求
+    (暂停边界、动画接缝前后)请用 ffmpeg 抽帧 + blend=difference 或图像 diff。
     判据是"孤立度"(峰值/邻域中位)而非绝对值: 运动素材镜头跟随会抬高全片
     基线, 孤立脉冲和动作段因此可分。
 

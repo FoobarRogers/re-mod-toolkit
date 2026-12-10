@@ -17,11 +17,21 @@
               下的 */docs 只做"未登记发现", 不进检索池（kb_list 尾部列出,
               登记后才可检索——避免临时目录混入跨项目检索）
 
-  scope 分位过滤（对应落盘纪律, 默认只搜现行认知层）:
-    current（默认）  docs 根现行主题文档 + evidence/（正向现状 + 已定案证据）
-    all              另加 history,review（传递/待回复层）
-    显式分位组合     root,evidence,history,review,archive 按需组合
-    archive 永远需显式传入（过时结论默认不暴露）
+  分位语义（docs 下的一级目录）:
+    evidence  证据/事实：已证实内容, 主智能体主动或被动维护（current 默认层）
+    review    复审产出：已发出、尚未收到回复的 review 文档
+    history   进程史：从 handoff 剥离的历史开发过程（提案/专项交接/会话日志）
+    archive   归档：review 已结束的结论, 以及废弃但仍有参考价值的内容（需显式）
+    data      可复查信息表：搜刮/解析出的 json/csv 等原始表, 清单层列出,
+              检索走 data-researcher, 不做全文索引
+    root      docs 根：交接（handoff）、流程规范与现行主题文档, 默认不检索;
+              现行主题文档靠项目 AGENTS 路由表访问, 需要跨库查时用 scope=all
+
+  scope 分位过滤:
+    current（默认）  evidence
+    all              另加 root,history,review,data
+    显式分位组合     上述任一分位 + archive 按需组合
+    archive 无论出现在哪一层级都需显式传入
 
   状态行置顶: 落盘纪律要求被推翻结论在节头写 "> [状态：…] " 固定格式状态行
   （可行性 / 代价条件 / 现行定案指针）。本 server 解析状态行, 检索命中被推翻
@@ -224,11 +234,13 @@ class FileIndex:
 _FILES = {}     # abs -> FileIndex
 _LINES = {}     # abs -> list[str]（仅 has_body 的文件）
 
-# 分位名: root = docs 根现行主题文档（game-runtime/session-handoff 等,
-# 正向结论的家, 对应落盘纪律"持续更新的现行主题文档留 docs/ 根"）
-_SCOPES = ("root", "evidence", "history", "review", "archive")
-# current = docs 根 + evidence: 现行认知层（正向现状 + 已定案证据）
-_CURRENT = {"root", "evidence"}
+# 分位名: evidence = docs/evidence 落盘层（主智能体判定值得固化后主动写入的
+# 知识/结论, 默认检索池）; root = docs 根（现行主题/交接/流程, 默认不检索）;
+# history/review = 传递层; archive 任何层级都需显式传入。
+_SCOPES = ("root", "evidence", "history", "review", "archive", "data")
+# current = 仅落盘层 evidence。docs 根的现行主题文档靠 AGENTS 路由访问,
+# 需要跨库查时用 scope=all; archive 需显式。
+_CURRENT = {"evidence"}
 
 
 def _scope_dirs(scope):
@@ -237,30 +249,36 @@ def _scope_dirs(scope):
     if scope == "current":
         return set(_CURRENT)
     if scope == "all":
-        return {"root", "evidence", "history", "review"}  # archive 需显式
+        return {"root", "evidence", "history", "review", "data"}  # archive 需显式
     chosen = {s for s in (t.strip() for t in scope.split(",")) if s}
     return chosen if chosen <= set(_SCOPES) else None
 
 
 def _iter_md(docs, allowed):
+    """按分位产出 (abs, rel)。
+
+    docs 根文件仅在 ``root`` 分位时收录。archive 出现在任意路径层级
+    都需显式 ``archive`` 分位, 防止过时结论混入 all。"""
     for dirpath, dirnames, filenames in os.walk(docs):
         rel_dir = os.path.relpath(dirpath, docs).replace("\\", "/")
-        top = rel_dir.split("/")[0] if rel_dir != "." else ""
-        if top in ("data",) or os.path.basename(dirpath).startswith("."):
+        parts = [] if rel_dir == "." else rel_dir.split("/")
+        top = parts[0] if parts else ""
+        if os.path.basename(dirpath).startswith("."):
             dirnames[:] = []
             continue
-        if rel_dir == ".":
-            skip_root_file = "root" not in allowed   # 跳过根文件, 子目录照走
-        elif top not in allowed:
+        if "archive" in parts and "archive" not in allowed:
             dirnames[:] = []
             continue
-        else:
-            skip_root_file = False
+        if parts and top not in allowed:
+            dirnames[:] = []
+            continue
         for fn in filenames:
-            if skip_root_file or not fn.lower().endswith(".md"):
+            if not fn.lower().endswith(".md"):
+                continue
+            if not parts and "root" not in allowed:
                 continue
             yield os.path.join(dirpath, fn), (
-                fn if rel_dir == "." else f"{rel_dir}/{fn}")
+                fn if not parts else f"{rel_dir}/{fn}")
 
 
 def _index_file(abs_path, rel):
@@ -394,11 +412,30 @@ def _md_census(docs):
     for dp, dn, fn in os.walk(docs):
         rel = os.path.relpath(dp, docs)
         top = rel.split(os.sep)[0] if rel != "." else "."
-        if top == "data" or os.path.basename(dp).startswith("."):
+        if os.path.basename(dp).startswith("."):
             dn[:] = []
             continue
         c[top] += sum(1 for f in fn if f.lower().endswith(".md"))
     return c
+
+
+def _data_summary(docs):
+    """docs/data 概览：可复查信息表（json/csv 等非 md）, 检索走 data-researcher。"""
+    d = os.path.join(docs, "data")
+    if not os.path.isdir(d):
+        return ""
+    n, exts = 0, {}
+    for dp, dn, fn in os.walk(d):
+        dn[:] = [x for x in dn if not x.startswith(".")]
+        for f in fn:
+            n += 1
+            e = os.path.splitext(f)[1].lower() or "(none)"
+            exts[e] = exts.get(e, 0) + 1
+    if not n:
+        return ""
+    top = ", ".join(f"{e} {c}" for e, c in
+                    sorted(exts.items(), key=lambda kv: -kv[1])[:4])
+    return f"{n} 个文件（{top}），检索走 data-researcher"
 
 
 def _pool(project_key, libs, scope):
@@ -498,8 +535,9 @@ def kb_list(project: str = "all", scope: str = "current", depth: int = 2) -> str
 
     先用本工具看"库里有什么", 再用 kb_search 定位、kb_read 取节。
     project: 项目名/别名, 模糊匹配; "all" 列全部库。
-    scope: current(默认)=docs 根现行文档+evidence; all=另加 history,review
-    （archive 永远需显式）; 也可逗号组合 root,evidence,history,review,archive。
+    scope: current(默认)=evidence 落盘层; all=另加 root(docs 根),history,
+    review,data（archive 永远需显式）; 也可逗号组合 evidence,root,history,
+    review,data,archive。
     depth: 标题树层级, 默认 2（## 级）, 0 只列文件名。
 
     Args:
@@ -524,7 +562,7 @@ def kb_list(project: str = "all", scope: str = "current", depth: int = 2) -> str
     pool = _pool(key, libs, scope)
     if pool is None:
         return ("错误: scope 仅支持 current/all 或分位组合 "
-                "root,evidence,history,review,archive。")
+                "evidence,root,history,review,data,archive。")
     depth = max(0, min(int(depth), 6))
     out = [f"== kb_list: {key} scope={scope} ({len(libs)} 库, {len(pool)} md, "
            f"{(time.perf_counter() - t0) * 1000:.0f}ms) =="]
@@ -533,6 +571,9 @@ def kb_list(project: str = "all", scope: str = "current", depth: int = 2) -> str
         by_lib.setdefault(lib, []).append(fi)
     for lib in sorted(libs):                    # 遍历全部登记库, 空库也显示
         out.append(f"[{lib}] {libs[lib]} （来源: {sources.get(lib, '?')}）")
+        data_sum = _data_summary(libs[lib])
+        if data_sum:
+            out.append(f"      data/ {data_sum}")
         fis = by_lib.get(lib, [])
         if not fis:
             census = _md_census(libs[lib])
@@ -579,8 +620,8 @@ def kb_search(project: str, query: str, scope: str = "current",
     Args:
         project: 项目名、别名或 "all"（跨库）
         query: 关键词, 逗号分隔多个变体
-        scope: 默认 current(根现行文档+evidence); all 另加 history,review;
-            archive 需显式传入
+        scope: 默认 current(evidence 落盘层);
+            all 另加 root,history,review,data; archive 需显式传入
         limit: 返回条数, 默认 8
     """
     t0 = time.perf_counter()
@@ -599,7 +640,7 @@ def kb_search(project: str, query: str, scope: str = "current",
     pool = _pool(key, libs, scope)
     if pool is None:
         return ("错误: scope 仅支持 current/all 或分位组合 "
-                "root,evidence,history,review,archive。")
+                "evidence,root,history,review,data,archive。")
     limit = max(1, min(int(limit), 25))
     scored = []
     for lib, fi in pool:

@@ -24,7 +24,7 @@
 - 普通 `test` / `fix` 只授权工作区修改、验证和测试包；不授权提交、推送、合并 `main` 或正式发布。
 - `/promote-main` 或含义同等明确的指令才授权晋升已验收 candidate；`/release` 或同等明确指令才授权 tag、正式包和 Release。
 - 不在已发布版本中原地修改；保留失败实验中可复用的反证和无关工作区修改。
-- 工程决策、最小修改、Failure Brake、Action Closure 与证据落盘遵守 SessionStart hook 注入的全局 DeepSeek Discipline，本文件不重复其阈值。
+- 工程决策、最小修改、Failure Brake、Action Closure 与证据落盘遵守 SessionStart hook 注入的全局 Discipline，本文件不重复其阈值。
 
 ## 4. Agent / Review 路由
 
@@ -62,7 +62,7 @@
 - Runtime、Hook、Reset Script、生命周期、日志与冲突诊断：`docs/runtime-and-hooks.md`。
 - 项目目录约定：`docs/project-layout.md`（项目实际布局不同时更新该文件，不强行迁移目录）。
 - 大日志、dump、JSON 与大 diff 按 `docs/token-discipline.md` 先过滤，原始证据不完整载入主上下文。
-- 落盘分位：现行主题文档留 `docs/` 根；已确定内容（裁决/调查结论/原始证据）进 `docs/evidence/`（原始证据多文件按 `{主题-日期}/` 子目录）；传递文件（提案/专项交接/handoff 切片/会话日志）进 `docs/history/`；发出待回复的复审材料进 `docs/review/`，命名 `review-for-{对象}`，收到回复或已有更强结论后移入 `docs/archive/`——review 不是已确定内容，不进 evidence。文件名 `{类型前缀}-{中文短主题}-{YYYY-MM-DD}`（verdict/investigation/proposal/handover/review/evidence），ls 即辨类型与状态；当前活跃 review 及其状态在 handoff 登记。
+- 落盘分位：`docs/evidence/` = 证据/事实（裁决、调查结论、已证实内容），主智能体主动或被动维护，原始证据多文件按 `{主题-日期}/` 子目录；`docs/data/` = 可复查的原始信息表（解析结果、csv/json、清单），检索走 data-researcher，不做全文索引；`docs/history/` = 从 handoff 剥离的历史开发过程（提案/专项交接/会话日志）；`docs/review/` = 已发出、尚未收到回复的复审材料，命名 `review-for-{对象}`，收到回复或已有更强结论后移入 `docs/archive/`；`docs/archive/` = review 已结束的结论与废弃但仍有参考价值的内容——review 不是已确定内容，不进 evidence。`docs/` 根只留交接（handoff）、流程规范与现行主题文档（靠 AGENTS 路由访问，不进 kb 检索）。**evidence 落盘必须带文件级 `- 认识状态：` 行，有实测佐证或硬条件限制的节带 `> [状态：…]` 行，格式与范式按 `evidence-format` skill。**文件名 `{类型前缀}-{中文短主题}-{YYYY-MM-DD}`（verdict/investigation/proposal/handover/review/evidence），ls 即辨类型与状态；当前活跃 review 及其状态在 handoff 登记。
 - 项目专属 API、对象链、Hook 点和实机结论另建事实文档；项目证据可覆盖通用 Skill 的默认建议。
 
 ## 7. 本地 Windows 工具链（仅 DLL / 原生编译时适用）
